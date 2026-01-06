@@ -29,7 +29,7 @@ openai_client = AsyncOpenAI(
 class TextPart(BaseModel):
     type: str = "text"
     text: str
-    state: str | None
+    state: str | None = None
 
 
 class ReasoningPart(BaseModel):
@@ -91,16 +91,25 @@ class RequestModel(BaseModel):
     webSearch: bool = Field(..., description="是否启用搜索工具")
     messages: list[Message]
     trigger: str
+    user_id: str
+    conversation_id: str
 
 
 @app.post("/api/chat")
-async def chat(request: Request):
-    # async def chat(request: RequestModel):
+# async def chat(request: Request):
+async def chat(request: RequestModel):
     """
     处理聊天请求，支持流式响应
     """
-    print(await request.json())
-    # print(request)
+    # print("method:", request.method)
+    # print("url:", request.url)
+    # print("headers:", dict(request.headers))
+    # print("query:", dict(request.query_params))
+    # print("client:", request.client)
+
+    # body = await request.body()
+    # print("body:", body.decode("utf-8"))
+    print(request)
     return StreamingResponse(
         stream_chat_completion(request),
         media_type="text/event-stream",

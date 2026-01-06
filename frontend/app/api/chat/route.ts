@@ -13,21 +13,21 @@ const DEFAULT_CONVERSATION_ID = "default-conversation";
 export async function POST(req: NextRequest) {
   try {
     // Read request body from frontend
-    // const bodyText = await req.text();
-    // let body: any = {};
+    const bodyText = await req.text();
+    let body: any = {};
 
-    // try {
-    //   body = JSON.parse(bodyText);
-    // } catch (e) {
-    //   console.error("Failed to parse request body:", e);
-    // }
+    try {
+      body = JSON.parse(bodyText);
+    } catch (e) {
+      console.error("Failed to parse request body:", e);
+    }
 
-    // // Add default user_id and conversation_id if not present
-    // const requestBody = {
-    //   ...body,
-    //   user_id: body.user_id || DEFAULT_USER_ID,
-    //   conversation_id: body.conversation_id || DEFAULT_CONVERSATION_ID,
-    // };
+    // Add default user_id and conversation_id if not present
+    const requestBody = {
+      ...body,
+      user_id: body.user_id || DEFAULT_USER_ID,
+      conversation_id: body.conversation_id || DEFAULT_CONVERSATION_ID,
+    };
 
     // Backend SSE API endpoint
     const backendUrl =
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       headers: {
         "Content-Type": "application/json",
       },
-      body: req,
+      body: JSON.stringify(requestBody),
     });
 
     if (!backendResponse.body) {
