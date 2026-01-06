@@ -50,6 +50,7 @@ class ToolCall(BaseModel):
     id: str = Field(..., description="工具调用ID")
     name: str = Field(..., description="工具名称")
     arguments: dict[str, Any] = Field(..., description="工具参数")
+    raw_arguments: str = Field(default="", description="原始JSON字符串格式的参数")
 
     @classmethod
     def from_openai_tool_call(cls, tool_call: ParsedFunctionToolCall) -> "ToolCall":
@@ -61,10 +62,14 @@ class ToolCall(BaseModel):
         Returns:
             ToolCall实例
         """
+        # 获取原始JSON字符串格式的arguments（如果可用）
+        raw_args = getattr(tool_call.function, "arguments", "")
+
         return cls(
             id=tool_call.id,
             name=tool_call.function.name,
             arguments=tool_call.function.parsed_arguments,
+            raw_arguments=raw_args,
         )
 
 

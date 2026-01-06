@@ -71,7 +71,7 @@ class ChatService:
             SSE格式的事件字符串
         """
         try:
-            # 1. 构建对话上下文
+            # 1. 构建对话上下文（会自动保存用户消息）
             context = await self._conversation.build_context(
                 user_id=user_id,
                 chat_id=chat_id,
@@ -85,11 +85,12 @@ class ChatService:
             # 3. 准备消息
             messages = context.build_messages_for_llm()
 
-            # 4. 流式处理LLM响应
+            # 4. 流式处理LLM响应（传递chat_id用于保存历史）
             async for sse_event in self._stream_llm_response(
                 messages=messages,
                 tools=openai_tools,
                 tool_call_count=0,
+                chat_id=chat_id,  # 【修复】传递chat_id
             ):
                 yield sse_event
 
@@ -107,6 +108,7 @@ class ChatService:
         messages: list[dict],
         tools: list[dict] | None,
         tool_call_count: int = 0,
+        chat_id: str | None = None,  # 【修复】添加chat_id参数用于保存历史
     ) -> AsyncGenerator[str, None]:
         """流式处理LLM响应。
 
@@ -116,6 +118,7 @@ class ChatService:
             messages: 消息列表
             tools: 可用工具列表
             tool_call_count: 当前工具调用计数
+            chat_id: 对话ID，用于保存消息历史
 
         Yields:
             SSE事件字符串
@@ -135,6 +138,9 @@ class ChatService:
             "reasoning": None,
             "text": None,
         }
+
+        # 累积assistant的回复内容（用于添加到messages）
+        assistant_text_content: list[str] = []  # 累积文本内容
 
         try:
             # 获取LLM响应流
@@ -166,6 +172,9 @@ class ChatService:
                         current_message_id["text"] = f"text-{uuid.uuid4()}"
                         yield self._sse.text_start(current_message_id["text"])
 
+                    # 累积文本内容（用于后续添加到messages）
+                    assistant_text_content.append(chunk.data)
+
                     # 文本增量
                     yield self._sse.text_delta(current_message_id["text"], chunk.data)
 
@@ -181,6 +190,32 @@ class ChatService:
 
                     # 处理工具调用
                     tool_calls = [ToolCall.from_openai_tool_call(tool_call) for tool_call in chunk.data]
+
+                    # ===【修复】先添加包含tool_calls的assistant消息到messages ===
+                    # 将OpenAI格式的tool_calls转换为messages格式
+                    assistant_tool_calls = [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.name,
+                                "arguments": tc.raw_arguments,  # 保持原始JSON字符串格式
+                            },
+                        }
+                        for tc in tool_calls
+                    ]
+                    messages.append({
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": assistant_tool_calls,
+                    })
+
+                    # 【修复】同时保存到对话历史
+                    if chat_id:
+                        self._conversation.add_assistant_message(
+                            chat_id=chat_id,
+                            tool_calls=assistant_tool_calls,
+                        )
 
                     for tool_call in tool_calls:
 
@@ -206,6 +241,14 @@ class ChatService:
                             # 添加工具结果到消息历史
                             messages.append(result.to_message_format())
 
+                            # 【修复】同时保存到对话历史
+                            if chat_id:
+                                self._conversation.add_tool_result(
+                                    chat_id=chat_id,
+                                    tool_call_id=result.tool_call_id,
+                                    content=result.get_text_content(),
+                                )
+
                     except Exception as e:
                         logger.error(f"Tool execution error: {e}")
                         # 工具执行失败，添加错误消息
@@ -217,6 +260,14 @@ class ChatService:
                             "content": error_msg,
                         })
 
+                        # 【修复】同时保存错误到对话历史
+                        if chat_id:
+                            self._conversation.add_tool_result(
+                                chat_id=chat_id,
+                                tool_call_id=tool_call.id,
+                                content=error_msg,
+                            )
+
                     # 工具执行完成，递归继续对话
                     tool_call_count += 1
                     if tool_call_count < self._max_tool_calls:
@@ -225,6 +276,7 @@ class ChatService:
                             messages,
                             tools,
                             tool_call_count,
+                            chat_id,  # 【修复】传递chat_id
                         ):
                             yield msg
 
@@ -233,6 +285,22 @@ class ChatService:
                 yield self._sse.reasoning_end(current_message_id["reasoning"])
             if current_message_id["text"]:
                 yield self._sse.text_end(current_message_id["text"])
+
+            # ===【修复】将完整的assistant文本回复添加到messages ===
+            # 只有当存在文本内容时才添加（如果只有工具调用，不添加空文本消息）
+            if assistant_text_content:
+                full_text = "".join(assistant_text_content)
+                messages.append({
+                    "role": "assistant",
+                    "content": full_text,
+                })
+
+                # 【修复】同时保存到对话历史
+                if chat_id:
+                    self._conversation.add_assistant_message(
+                        chat_id=chat_id,
+                        content=full_text,
+                    )
 
         except Exception as e:
             logger.error(f"Error in LLM response stream: {e}")

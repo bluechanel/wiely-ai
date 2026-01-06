@@ -201,6 +201,7 @@ async def stream_chat_completion(request):
         },
     ]
 
+
     # todo 不显示
     for r in tools:
         yield f"data: {json.dumps(r)}\n\n"

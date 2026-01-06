@@ -37,6 +37,8 @@ class ConversationService:
     ) -> ConversationContext:
         """构建对话上下文。
 
+        注意：此方法会将用户消息保存到对话历史中。
+
         Args:
             user_id: 用户ID
             chat_id: 对话ID
@@ -56,6 +58,12 @@ class ConversationService:
             messages = messages[-self._max_history * 2 :]
             self._conversations[chat_id] = messages
 
+        # 【修复】先保存用户消息到对话历史
+        self._conversations[chat_id].append({
+            "role": "user",
+            "content": user_message,
+        })
+
         # 搜索相关记忆
         relevant_memories = []
         try:
@@ -69,21 +77,20 @@ class ConversationService:
         except Exception as e:
             logger.warning(f"Failed to search memories: {e}")
 
-        # 准备消息上下文（包含记忆信息）
+        # 准备消息上下文（用于LLM调用，包含记忆信息）
+        # 注意：这是一个临时列表，不会直接修改对话历史
         context_messages = messages.copy()
 
-        # 如果有相关记忆，添加到消息开头
+        # 如果有相关记忆，修改最后一条用户消息，添加记忆信息
         if relevant_memories:
+            # 移除刚添加的用户消息
+            context_messages.pop()
+            # 添加包含记忆的用户消息
             memory_text = "之前对话中的相关信息：\n"
             memory_text += "\n".join(f"- {m.get('memory', '')}" for m in relevant_memories)
             context_messages.append({
                 "role": "user",
                 "content": memory_text + "\n\n" + user_message,
-            })
-        else:
-            context_messages.append({
-                "role": "user",
-                "content": user_message,
             })
 
         # 构建上下文对象
@@ -110,6 +117,53 @@ class ConversationService:
 
         self._conversations[chat_id].append({
             "role": role,
+            "content": content,
+        })
+
+    def add_assistant_message(
+        self,
+        chat_id: str,
+        content: str | None = None,
+        tool_calls: list[dict] | None = None,
+    ) -> None:
+        """添加assistant消息到对话历史。
+
+        支持普通文本回复和工具调用两种情况。
+
+        Args:
+            chat_id: 对话ID
+            content: 消息内容（文本回复）
+            tool_calls: 工具调用列表（工具调用情况）
+        """
+        if chat_id not in self._conversations:
+            self._conversations[chat_id] = []
+
+        message: dict = {"role": "assistant"}
+
+        if tool_calls:
+            # 工具调用情况
+            message["content"] = None
+            message["tool_calls"] = tool_calls
+        else:
+            # 普通文本回复
+            message["content"] = content
+
+        self._conversations[chat_id].append(message)
+
+    def add_tool_result(self, chat_id: str, tool_call_id: str, content: str) -> None:
+        """添加工具结果到对话历史。
+
+        Args:
+            chat_id: 对话ID
+            tool_call_id: 工具调用ID
+            content: 工具执行结果
+        """
+        if chat_id not in self._conversations:
+            self._conversations[chat_id] = []
+
+        self._conversations[chat_id].append({
+            "role": "tool",
+            "tool_call_id": tool_call_id,
             "content": content,
         })
 

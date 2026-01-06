@@ -48,7 +48,17 @@ class SSEEvent(BaseModel):
         Returns:
             事件字典
         """
-        result = {"id": self.id, "type": self.type}
+        # 工具相关事件不包含id字段
+        if self.type in (
+            SSEEventType.TOOL_INPUT_START,
+            SSEEventType.TOOL_INPUT_DELTA,
+            SSEEventType.TOOL_INPUT_AVAILABLE,
+            SSEEventType.TOOL_OUTPUT_AVAILABLE,
+        ):
+            result = {"type": self.type}
+        else:
+            result = {"id": self.id, "type": self.type}
+
         if self.delta is not None:
             result["delta"] = self.delta
         if self.metadata:
