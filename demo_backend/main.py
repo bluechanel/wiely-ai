@@ -42,8 +42,8 @@ class ToolPart(BaseModel):
     type: Annotated[str, StringConstraints(pattern=r"^tool-.+")]
     toolCallId: str
     state: str
-    input: dict | None
-    output: dict | None
+    input: str | None
+    output: str | None
 
 
 class DataPart(BaseModel):

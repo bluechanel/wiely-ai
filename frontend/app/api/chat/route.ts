@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const requestBody = {
       ...body,
       user_id: body.user_id || DEFAULT_USER_ID,
-      conversation_id: body.conversation_id || DEFAULT_CONVERSATION_ID,
+      session_id: body.conversation_id || DEFAULT_CONVERSATION_ID,
     };
 
     // Backend SSE API endpoint
